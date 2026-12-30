@@ -250,7 +250,7 @@ func selfServiceApps() -> [NSRunningApplication] {
 
 func appAX(_ app: NSRunningApplication) -> AXUIElement { AXUIElementCreateApplication(app.processIdentifier) }
 
-func findStatusItem() -> (NSRunningApplication, AXUIElement)? {
+func findStatusItemOnce() -> (NSRunningApplication, AXUIElement)? {
     for app in selfServiceApps() {
         let ax = appAX(app)
         if let barRef = axAttr(ax, kAXExtrasMenuBarAttribute as String), CFGetTypeID(barRef) == AXUIElementGetTypeID() {
@@ -262,7 +262,69 @@ func findStatusItem() -> (NSRunningApplication, AXUIElement)? {
     return nil
 }
 
+// When the menu bar is full (or a menu bar manager such as Thaw hides items), the
+// Self Service+ status item sits behind the system "Show Hidden Menu Bar Items"
+// chevron and has no AX extras bar. Click that chevron to reveal the hidden items.
+func findHiddenItemsControl() -> AXUIElement? {
+    for app in NSWorkspace.shared.runningApplications {
+        let n = app.localizedName ?? ""
+        if n != "MenuBarAgent" && n != "Control Center" && n != "SystemUIServer" && n != "Thaw" { continue }
+        let ax = appAX(app)
+        guard let barRef = axAttr(ax, kAXExtrasMenuBarAttribute as String), CFGetTypeID(barRef) == AXUIElementGetTypeID() else { continue }
+        for k in axChildren(barRef as! AXUIElement) {
+            let d = axString(k, kAXDescriptionAttribute as String)
+            let t = axString(k, kAXTitleAttribute as String)
+            if d.localizedCaseInsensitiveContains("Show Hidden Menu Bar Items") || t.localizedCaseInsensitiveContains("Show Hidden Menu Bar Items") ||
+                d.localizedCaseInsensitiveContains("Hidden section") || t.localizedCaseInsensitiveContains("Hidden section") {
+                return k
+            }
+        }
+    }
+    return nil
+}
+
+func findStatusItem() -> (NSRunningApplication, AXUIElement)? {
+    if let found = findStatusItemOnce() { return found }
+    if let ctrl = findHiddenItemsControl() {
+        _ = axPressOrClick(ctrl)
+        sleepSec(0.5)
+        if let found = findStatusItemOnce() { return found }
+    }
+    return nil
+}
+
 struct Found { let app: NSRunningApplication; let el: AXUIElement; let title: String }
+
+func findThawBarButton() -> AXUIElement? {
+    for app in NSWorkspace.shared.runningApplications where (app.localizedName ?? "") == "Thaw" {
+        let ax = appAX(app)
+        let wins = (axAttr(ax, kAXWindowsAttribute as String) as? [AXUIElement]) ?? []
+        for w in wins {
+            var found: AXUIElement?
+            axWalk(w, 0, 9) { e, _ in
+                if axRole(e) == "AXButton" && (axTitle(e).contains("Self Service") || axString(e, kAXDescriptionAttribute as String).contains("Self Service")) {
+                    found = e
+                    return true
+                }
+                return false
+            }
+            if let f = found { return f }
+        }
+    }
+    return nil
+}
+
+// Open the Self Service+ status item menu, also when the item is hidden behind
+// Thaw's "Hidden section" chevron or the macOS "Show Hidden Menu Bar Items" item.
+func openSelfServiceStatusMenu() -> Bool {
+    if let si = findStatusItemOnce() { return axClickCenter(si.1) }
+    guard let ctrl = findHiddenItemsControl() else { return false }
+    _ = axPressOrClick(ctrl)
+    sleepSec(0.6)
+    if let si = findStatusItemOnce() { return axClickCenter(si.1) }
+    if let b = findThawBarButton() { return axClickCenter(b) }
+    return false
+}
 
 func findElements(apps: [NSRunningApplication], maxDepth: Int = 10, _ match: (AXUIElement, String) -> Bool) -> [Found] {
     var res: [Found] = []
@@ -321,6 +383,8 @@ func cmdDoctor() -> Int32 {
     out("sudo -n llmgate: rc=\(rc) \(s.split(separator: "\n").first.map(String.init) ?? "")")
     if let si = findStatusItem() {
         out("self service status item: app=\(si.0.localizedName ?? "?") pid=\(si.0.processIdentifier) role=\(axRole(si.1)) title='\(axTitle(si.1))'")
+    } else if findHiddenItemsControl() != nil {
+        out("self service status item: hidden behind menu bar overflow/Thaw (auto-revealed on elevate)")
     } else {
         out("self service status item: not found")
     }
@@ -429,8 +493,7 @@ func cmdDump(filter: String?) -> Int32 {
 
 func cmdElevate(dryRun: Bool, demote: Bool) -> Int32 {
     if demote {
-        guard let si = findStatusItem() else { elog("Self Service+ status item not found"); return 2 }
-        if !axClickCenter(si.1) { elog("could not press status item"); return 2 }
+        guard openSelfServiceStatusMenu() else { elog("Self Service+ status item not found"); return 2 }
         sleepSec(0.2)
         var item: Found?
         for _ in 0..<30 {
@@ -461,18 +524,18 @@ func cmdElevate(dryRun: Bool, demote: Bool) -> Int32 {
     if dryRun {
         let p = writeDump(dumpAll(reason: "dry-run"), "elevate_dryrun")
         out("dry-run dump: \(p)")
-        if let si = findStatusItem() { out("status item app=\(si.0.localizedName ?? "?") pid=\(si.0.processIdentifier)") } else { out("no status item") }
+        if let si = findStatusItem() { out("status item app=\(si.0.localizedName ?? "?") pid=\(si.0.processIdentifier)") }
+        else if openSelfServiceStatusMenu() { out("status item hidden; opened via hidden-items control") }
+        else { out("no status item") }
         return 0
     }
     guard let pw = getSecret() else { elog("no password available (root secret + keychain failed)"); return 3 }
-    guard let si = findStatusItem() else { elog("Self Service+ status item not found"); return 2 }
-    elog("status item app=\(si.0.localizedName ?? "?") pid=\(si.0.processIdentifier)")
-    // 1) open the menu
-    if !axClickCenter(si.1) {
+    // 1) open the menu (directly, or via Thaw/macOS hidden-items control)
+    if !openSelfServiceStatusMenu() {
         let p = writeDump(dumpAll(reason: "status press failed"), "elevate_fail_press")
-        elog("could not press status item; dump \(p)"); return 2
+        elog("Self Service+ status item not found; dump \(p)"); return 2
     }
-    sleepSec(0.1)
+    sleepSec(0.2)
     // 2) find "Request Admin Privileges" menu item
     var req: Found?
     for _ in 0..<30 {

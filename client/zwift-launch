@@ -3,7 +3,7 @@ LOG="$HOME/Library/Logs/zwift-launch.log"
 mkdir -p "$(dirname "$LOG")"
 exec >> "$LOG" 2>&1
 echo "=== zwift-launch start $(date '+%F %T')"
-MACGUI="$HOME/scratch/macgui/macgui"
+MACGUI="$HOME/bin/macgui"
 BRIGHT="$HOME/.local/bin/display-brightness"
 BFILE="$HOME/.local/state/studio-display-brightness"
 STUDIO_UUID="DF4B3D09-2AE9-44C2-828E-30784DC99AE3"

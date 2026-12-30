@@ -1,6 +1,6 @@
 # macgui: unlock, elevatie en GUI-tools (bijgewerkt 30 dec 2026)
 
-Alles staat in `~/scratch/macgui`. Binary: `~/scratch/macgui/macgui` (symlink `~/.local/bin/macgui`), bron `macgui.swift`.
+Alles staat in `~/scratch/macgui`. Binary: `~/bin/macgui` (symlink `~/.local/bin/macgui`), bron `macgui.swift`.
 
 ## Snel overzicht voor agents
 

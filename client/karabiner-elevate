@@ -4,9 +4,9 @@ mkdir -p "$(dirname "$LOG")"
 {
   echo "=== $(date '+%F %T') trigger"
   if id -Gn | tr ' ' '\n' | grep -qx admin; then
-    /Users/jacobsben/scratch/macgui/macgui elevate --demote
+    /Users/jacobsben/bin/macgui elevate --demote
   else
-    /Users/jacobsben/scratch/macgui/macgui elevate
+    /Users/jacobsben/bin/macgui elevate
   fi
   echo "rc=$?"
 } >> "$LOG" 2>&1

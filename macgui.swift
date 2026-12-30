@@ -494,6 +494,20 @@ func cmdDump(filter: String?) -> Int32 {
     return 0
 }
 
+// After using Thaw's hidden-items bar or the menu bar chevron, dismiss it and
+// move the pointer away so the Thaw Bar/window does not linger on screen.
+func dismissHiddenItemsBar() {
+    _ = runProcess(CLICLICK, ["kp:esc"], timeout: 3)
+    if let f = NSScreen.main?.frame {
+        let cx = Int(f.midX), cy = Int(f.midY)
+        // Thaw's bar (a popover-style window) only closes on a click outside;
+        // an empty spot in the middle of the menu bar is a harmless outside click.
+        _ = runProcess(CLICLICK, ["c:\(cx),12"], timeout: 3)
+        _ = runProcess(CLICLICK, ["kp:esc"], timeout: 3)
+        _ = runProcess(CLICLICK, ["m:\(cx),\(cy)"], timeout: 3)
+    }
+}
+
 func cmdElevate(dryRun: Bool, demote: Bool) -> Int32 {
     if demote {
         guard openSelfServiceStatusMenu() else { elog("Self Service+ status item not found"); return 2 }
@@ -515,8 +529,9 @@ func cmdElevate(dryRun: Bool, demote: Bool) -> Int32 {
         _ = axPressOrClick(it.el)
         for _ in 0..<60 {
             sleepSec(0.2)
-            if !isAdmin() { out("demoted: standard user"); return 0 }
+            if !isAdmin() { dismissHiddenItemsBar(); out("demoted: standard user"); return 0 }
         }
+        dismissHiddenItemsBar()
         let p = writeDump(dumpAll(reason: "demote timeout"), "demote_fail_timeout")
         elog("still admin after demote; dump \(p)"); return 2
     }
@@ -594,15 +609,18 @@ func cmdElevate(dryRun: Bool, demote: Bool) -> Int32 {
             }
         }
         if isAdmin() {
+            dismissHiddenItemsBar()
             out("elevated: admin membership active")
             return 0
         }
         if !acted { sleepSec(0.08) }
     }
     if isAdmin() {
+        dismissHiddenItemsBar()
         out("elevated: admin membership active")
         return 0
     }
+    dismissHiddenItemsBar()
     let p = writeDump(dumpAll(reason: "elevate timeout"), "elevate_fail_timeout")
     elog("elevation not confirmed after 22s; dump \(p)")
     return 2

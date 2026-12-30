@@ -1,0 +1,5 @@
+# Build outputs, backups, logs
+*.bak*
+*.o
+__pycache__/
+*.txt

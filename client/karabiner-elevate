@@ -1,0 +1,8 @@
+#!/bin/zsh
+LOG="$HOME/Library/Logs/karabiner-elevate.log"
+mkdir -p "$(dirname "$LOG")"
+{
+  echo "=== $(date '+%F %T') trigger"
+  /Users/jacobsben/scratch/macgui/macgui elevate
+  echo "rc=$?"
+} >> "$LOG" 2>&1

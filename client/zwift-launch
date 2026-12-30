@@ -1,0 +1,155 @@
+#!/bin/zsh
+LOG="$HOME/Library/Logs/zwift-launch.log"
+mkdir -p "$(dirname "$LOG")"
+exec >> "$LOG" 2>&1
+echo "=== zwift-launch start $(date '+%F %T')"
+MACGUI="$HOME/scratch/macgui/macgui"
+BRIGHT="$HOME/.local/bin/display-brightness"
+BFILE="$HOME/.local/state/studio-display-brightness"
+STUDIO_UUID="DF4B3D09-2AE9-44C2-828E-30784DC99AE3"
+export DIM_DISPLAY_UUID="$STUDIO_UUID"
+
+# single-instance lock: never allow two concurrent launches to attempt an unlock
+LOCKDIR="$HOME/Library/Logs/zwift-launch.lock"
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+  if [ -f "$LOCKDIR/pid" ] && kill -0 "$(cat "$LOCKDIR/pid" 2>/dev/null)" 2>/dev/null; then
+    echo "another zwift-launch is running (pid $(cat "$LOCKDIR/pid")); exiting"
+    exit 0
+  fi
+  echo "removing stale lock $LOCKDIR"
+  rm -rf "$LOCKDIR"
+  if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    echo "could not acquire lock; exiting"
+    exit 1
+  fi
+fi
+echo $$ > "$LOCKDIR/pid"
+CAFF_PID=""
+BORING_STARTED=0
+STUDIO_BRIGHT=""
+STARTED_LOCKED=0
+UI_STATE="$HOME/.local/state/zwift-hidden-ui"
+restore_menu_dock() {
+  [ -f "$UI_STATE" ] || return 0
+  source "$UI_STATE"
+  if [ -n "$ORIG_MENUBAR" ]; then defaults write NSGlobalDomain _HIHideMenuBar -bool "$ORIG_MENUBAR"; else defaults delete NSGlobalDomain _HIHideMenuBar 2>/dev/null; fi
+  if [ -n "$ORIG_DOCK_AUTOHIDE" ]; then defaults write com.apple.dock autohide -bool "$ORIG_DOCK_AUTOHIDE"; fi
+  if [ -n "$ORIG_DOCK_DELAY" ]; then defaults write com.apple.dock autohide-delay -float "$ORIG_DOCK_DELAY"; else defaults delete com.apple.dock autohide-delay 2>/dev/null; fi
+  rm -f "$UI_STATE"
+  killall Dock 2>/dev/null
+  killall SystemUIServer 2>/dev/null
+  echo "menu bar and Dock settings restored"
+}
+hide_menu_dock() {
+  if [ ! -f "$UI_STATE" ]; then
+    mkdir -p "$(dirname "$UI_STATE")"
+    ORIG_MENUBAR=$(defaults read NSGlobalDomain _HIHideMenuBar 2>/dev/null || echo "")
+    ORIG_DOCK_AUTOHIDE=$(defaults read com.apple.dock autohide 2>/dev/null || echo "")
+    ORIG_DOCK_DELAY=$(defaults read com.apple.dock autohide-delay 2>/dev/null || echo "")
+    printf "ORIG_MENUBAR='%s'\nORIG_DOCK_AUTOHIDE='%s'\nORIG_DOCK_DELAY='%s'\n" "$ORIG_MENUBAR" "$ORIG_DOCK_AUTOHIDE" "$ORIG_DOCK_DELAY" > "$UI_STATE"
+  fi
+  defaults write NSGlobalDomain _HIHideMenuBar -bool true
+  defaults write com.apple.dock autohide -bool true
+  defaults write com.apple.dock autohide-delay -float 1000
+  killall Dock 2>/dev/null
+  killall SystemUIServer 2>/dev/null
+  echo "menu bar and Dock hidden for stream"
+}
+cleanup() {
+  restore_menu_dock
+  [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
+  if [ -n "$STUDIO_BRIGHT" ] && [ -x "$BRIGHT" ]; then
+    "$BRIGHT" "$STUDIO_UUID" "$STUDIO_BRIGHT" >/dev/null 2>&1
+    echo "Studio Display brightness restored to $STUDIO_BRIGHT"
+  fi
+  if [ "$BORING_STARTED" = "1" ]; then
+    open -a /Applications/boringNotch.app >/dev/null 2>&1 &
+    echo "BoringNotch restarted $(date '+%F %T')"
+  fi
+  if [ "$STARTED_LOCKED" = "1" ]; then
+    # launched from a locked screen (Moonlight): lock again on exit
+    /usr/bin/pmset displaysleepnow
+    echo "screen re-locked on exit $(date '+%F %T')"
+  else
+    /usr/bin/caffeinate -u -t 1
+  fi
+  rm -rf "$LOCKDIR"
+}
+trap cleanup EXIT
+
+# keep the system awake (but allow displays to sleep) for the whole Zwift session
+( trap '' TERM HUP; exec /usr/bin/caffeinate -i -w $$ ) >/dev/null 2>&1 &
+CAFF_PID=$!
+
+# BoringNotch (v2.7.3) draws its notch overlay on the streamed Studio Display too;
+# stop it during the Zwift stream and bring it back when Zwift ends.
+if pgrep -f "/Applications/boringNotch.app/Contents/MacOS/boringNotch" >/dev/null 2>&1; then
+  BORING_STARTED=1
+  for p in $(pgrep -f "/Applications/boringNotch.app/Contents/MacOS/boringNotch"); do kill "$p" 2>/dev/null; done
+  sleep 1
+  for p in $(pgrep -f "/Applications/boringNotch.app/Contents/MacOS/boringNotch"); do kill -9 "$p" 2>/dev/null; done
+  echo "BoringNotch stopped for stream (will restart after Zwift)"
+fi
+
+# Dim the Studio Display to 0 during the stream; restore it when Zwift ends.
+if [ -x "$BRIGHT" ]; then
+  STUDIO_BRIGHT=$("$BRIGHT" "$STUDIO_UUID" 2>/dev/null | sed -nE 's/.*brightness=([0-9.]+).*/\1/p' | tail -1)
+  if [ -n "$STUDIO_BRIGHT" ] && [ "$(awk -v v="$STUDIO_BRIGHT" 'BEGIN{print (v>0.05)?1:0}')" = "1" ]; then
+    mkdir -p "$(dirname "$BFILE")"; echo "$STUDIO_BRIGHT" > "$BFILE"
+  else
+    STUDIO_BRIGHT=""
+    [ -f "$BFILE" ] && STUDIO_BRIGHT=$(cat "$BFILE")
+    [ -z "$STUDIO_BRIGHT" ] && STUDIO_BRIGHT="0.4240"
+  fi
+  "$BRIGHT" "$STUDIO_UUID" 0 >/dev/null 2>&1
+  echo "Studio Display brightness $STUDIO_BRIGHT -> 0 for stream"
+fi
+
+# screenLock is immediate again: if the session reports locked, unlock directly
+# (macgui unlock wakes the display and types the password once, no retry).
+echo "lock-state before: $("$MACGUI" lock-state 2>&1 | tr '\n' ' ')"
+if "$MACGUI" lock-state 2>/dev/null | grep -q 'locked=true'; then
+  STARTED_LOCKED=1
+  echo "lock screen is active; unlocking (one password attempt max)"
+  "$MACGUI" unlock
+  urc=$?
+  echo "macgui unlock rc=$urc"
+  if (( urc != 0 )); then
+    echo "unlock failed (rc=$urc); aborting launch, NOT retrying"
+    exit 1
+  fi
+else
+  echo "session already unlocked; no password needed"
+fi
+echo "lock-state before launch: $("$MACGUI" lock-state 2>&1 | tr '\n' ' ')"
+if [ -n "$STUDIO_BRIGHT" ] && [ -x "$BRIGHT" ]; then
+  "$BRIGHT" "$STUDIO_UUID" 0 >/dev/null 2>&1
+fi
+
+pkill -f "ZwiftAppSilicon" >/dev/null 2>&1
+pkill -f "ZwiftLauncher-OSX" >/dev/null 2>&1
+pkill -f "ZwiftMacCrashHandler" >/dev/null 2>&1
+sleep 2
+hide_menu_dock
+open -a /Applications/Zwift.app
+"$HOME/.local/bin/zwift-ax-letgo" &
+helper=$!
+typeset -i seen=0 i=0
+while (( seen < 3 )); do
+  if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then (( seen++ )); else seen=0; fi
+  sleep 1
+  (( i++ ))
+  if (( i > 120 )); then
+    echo "Timed out waiting for ZwiftAppSilicon"
+    kill $helper 2>/dev/null
+    exit 1
+  fi
+done
+wait $helper 2>/dev/null
+echo "Zwift running $(date '+%F %T')"
+typeset -i gone=0
+while (( gone < 3 )); do
+  if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then gone=0; else (( gone++ )); fi
+  sleep 2
+done
+echo "=== zwift-launch end $(date '+%F %T')"

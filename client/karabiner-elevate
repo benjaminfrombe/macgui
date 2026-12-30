@@ -1,12 +1,30 @@
 #!/bin/zsh
+# right_command + r: toggle Self Service+ admin elevation.
+# Run macgui through launchctl submit so it is launched by launchd directly
+# (its own Accessibility grant applies); Karabiner's shell child does not get it.
 LOG="$HOME/Library/Logs/karabiner-elevate.log"
+OUT="$HOME/Library/Logs/macgui-hotkey.out"
+ERR="$HOME/Library/Logs/macgui-hotkey.err"
+LABEL="be.bjx.macgui.hotkey"
 mkdir -p "$(dirname "$LOG")"
 {
   echo "=== $(date '+%F %T') trigger"
   if id -Gn | tr ' ' '\n' | grep -qx admin; then
-    /Users/jacobsben/bin/macgui elevate --demote
+    ARG=--demote
   else
-    /Users/jacobsben/bin/macgui elevate
+    ARG=""
   fi
-  echo "rc=$?"
+  : > "$OUT"; : > "$ERR"
+  launchctl remove "$LABEL" >/dev/null 2>&1
+  if [ -n "$ARG" ]; then
+    launchctl submit -l "$LABEL" -o "$OUT" -e "$ERR" -- /Users/jacobsben/bin/macgui elevate --demote
+  else
+    launchctl submit -l "$LABEL" -o "$OUT" -e "$ERR" -- /Users/jacobsben/bin/macgui elevate
+  fi
+  for i in {1..40}; do
+    launchctl list "$LABEL" >/dev/null 2>&1 || break
+    sleep 0.25
+  done
+  cat "$OUT" "$ERR" 2>/dev/null
+  echo "done"
 } >> "$LOG" 2>&1

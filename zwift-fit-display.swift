@@ -39,6 +39,9 @@ let b = CGDisplayBounds(displayID)
 guard let app = NSWorkspace.shared.runningApplications.first(where: { ($0.localizedName ?? "") == "ZwiftAppSilicon" }) ?? NSWorkspace.shared.runningApplications.first(where: { ($0.localizedName ?? "").hasPrefix("Zwift") }) else {
     fputs("Zwift not running\n", stderr); exit(2)
 }
+// Activate first so macOS switches to Zwift's Space and its AX window becomes visible/queryable.
+_ = app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+usleep(900000)
 let ax = AXUIElementCreateApplication(app.processIdentifier)
 if let wins = attr(ax, kAXWindowsAttribute) as? [AXUIElement], let w = wins.first {
     if let p = getPoint(w), let s = getSize(w) {
@@ -52,6 +55,8 @@ if let wins = attr(ax, kAXWindowsAttribute) as? [AXUIElement], let w = wins.firs
         }
     }
 } else {
-    print("no AX window for Zwift; activating only")
+    fputs("no AX window for Zwift\n", stderr)
+    _ = app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+    exit(3)
 }
 _ = app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])

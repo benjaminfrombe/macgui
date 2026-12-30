@@ -160,8 +160,14 @@ if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then
   REUSE_ZWIFT=1
   echo "Zwift already running; reusing it instead of restarting"
   if [ -x "$HOME/bin/zwift-fit-display" ]; then
-    "$HOME/bin/zwift-fit-display"
-    sleep 0.5
+    if "$HOME/bin/zwift-fit-display"; then
+      sleep 0.5
+    else
+      echo "could not reattach running Zwift (no visible window); will restart it"
+      REUSE_ZWIFT=0
+    fi
+  else
+    REUSE_ZWIFT=0
   fi
 fi
 

@@ -55,3 +55,14 @@ macos-harness is als OpenCode-skill geïnstalleerd (`~/.config/opencode/skills/m
 - `kbhid-fast-main.cpp`, `kbhid-daemon-main.cpp`, `brightness.m`
 - `tools/peekaboo/peekaboo-macos-arm64/peekaboo` (4.11.1)
 - Memory: `benjamin/laptop/macgui-elevatie-unlock-en-gui-benchmark` en `benjamin/laptop/karabiner-virtualhiddevice-scherm-unlocken`
+
+## Stream-hulpmiddelen (30 dec 2026)
+
+- `client/zwift-launch`: start Zwift voor een Moonlight-stream: ontgrendelt (max 1 poging), verbergt menubalk/Dock, zet Studio Display XDR en built-in helderheid op 0, schakelt built-in display en Studio Display uit met `display-enable` (fallback `screen-blackout`), houdt virtuele display main tijdens Zwift, en herstelt via `client/zwift-restore` zodra Zwift stopt of de Moonlight-client disconnect.
+- `client/zwift-restore`: idempotent herstel (menubalk/Dock, uitgeschakelde displays weer aan via `display-enable`, blackout stoppen, `display-main` zet built-in terug als main, helderheden terug, en als Zwift nog draait: virtuele display `DESTROY` + `activate-zwift` zodat Zwift naar het fysieke bureaublad verhuist).
+- `client/zwift-watchdog`: door `zwift-launch` gestart via `launchctl submit -l be.bjx.zwift-watchdog`; roept `zwift-restore` aan als `zwift-launch` abrupt sterft.
+- `display-enable.m` -> `~/bin/display-enable`: zet een display aan/uit via private SkyLight `SLSConfigureDisplayEnabled` (echt uit, geen nagloeien). Print het opgeloste display-ID.
+- `display-main.swift` -> `~/bin/display-main`: zet main op (0,0) en een tweede display ernaast via `CGConfigureDisplayOrigin`.
+- `screen-blackout.swift` -> `~/bin/screen-blackout`: zwarte shielding-windows op displays (fallback als uitschakelen niet kan).
+- `activate-zwift.swift` -> `~/bin/activate-zwift`: brengt `ZwiftAppSilicon` naar de voorgrond.
+- `paseo-to-builtin.swift` en `win-to-display.swift`: experimentele AX-vensterverplaatsaars (niet meer gebruikt in de stream-flow).

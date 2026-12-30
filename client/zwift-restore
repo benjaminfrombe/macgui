@@ -1,0 +1,75 @@
+#!/bin/zsh
+# Idempotent restore of everything zwift-launch changed for a stream.
+LOG="$HOME/Library/Logs/zwift-launch.log"
+exec >> "$LOG" 2>&1
+echo "=== zwift-restore $(date '+%F %T')"
+ST="$HOME/.local/state"
+BRIGHT="$HOME/.local/bin/display-brightness"
+ENABLE="$HOME/bin/display-enable"
+MAIN="$HOME/bin/display-main"
+STUDIO_UUID="DF4B3D09-2AE9-44C2-828E-30784DC99AE3"
+
+if [ -f "$ST/zwift-hidden-ui" ]; then
+  source "$ST/zwift-hidden-ui"
+  if [ -n "$ORIG_MENUBAR" ]; then defaults write NSGlobalDomain _HIHideMenuBar -bool "$ORIG_MENUBAR"; else defaults delete NSGlobalDomain _HIHideMenuBar 2>/dev/null; fi
+  if [ -n "$ORIG_DOCK_AUTOHIDE" ]; then defaults write com.apple.dock autohide -bool "$ORIG_DOCK_AUTOHIDE"; fi
+  if [ -n "$ORIG_DOCK_DELAY" ]; then defaults write com.apple.dock autohide-delay -float "$ORIG_DOCK_DELAY"; else defaults delete com.apple.dock autohide-delay 2>/dev/null; fi
+  rm -f "$ST/zwift-hidden-ui"
+  killall Dock 2>/dev/null
+  killall SystemUIServer 2>/dev/null
+  echo "menu bar and Dock settings restored"
+fi
+
+if [ -f "$ST/zwift-disabled-displays" ]; then
+  while read -r did; do
+    [ -n "$did" ] || continue
+    if [ -x "$ENABLE" ] && "$ENABLE" "$did" 1 >/dev/null 2>&1; then echo "display $did re-enabled"; fi
+  done < "$ST/zwift-disabled-displays"
+  rm -f "$ST/zwift-disabled-displays"
+fi
+
+if [ -f "$ST/zwift-blackout-pid" ]; then
+  kill "$(cat "$ST/zwift-blackout-pid" 2>/dev/null)" 2>/dev/null
+  rm -f "$ST/zwift-blackout-pid"
+  echo "screen blackout stopped"
+fi
+
+VD_ID=$(tr -dc '0-9' < /tmp/sunshine_vd_id 2>/dev/null)
+if [ -n "$VD_ID" ] && [ -x "$MAIN" ]; then
+  if "$MAIN" 1 "$VD_ID" >/dev/null 2>&1; then
+    echo "virtual display $VD_ID demoted; built-in display is main again"
+  fi
+fi
+
+# If Zwift is still running after the stream disconnected, release the virtual
+# display so macOS migrates Zwift's window onto the physical desktop, then activate it.
+if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then
+  python3 - <<'PY' >/dev/null 2>&1
+import socket
+p='/Users/jacobsben/Library/Application Support/Lumax/vd_helper.sock'
+try:
+    s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(3); s.connect(p); s.sendall(b'DESTROY\n'); s.recv(64)
+except Exception:
+    pass
+PY
+  sleep 1.2
+  if [ -x "$HOME/bin/activate-zwift" ]; then
+    "$HOME/bin/activate-zwift"
+    echo "Zwift moved to the physical desktop and activated"
+  fi
+fi
+
+if [ -x "$BRIGHT" ]; then
+  if [ -f "$ST/studio-display-brightness" ]; then
+    "$BRIGHT" "$STUDIO_UUID" "$(cat "$ST/studio-display-brightness")" >/dev/null 2>&1
+    echo "Studio Display brightness restored"
+    rm -f "$ST/studio-display-brightness"
+  fi
+  if [ -f "$ST/builtin-display-brightness" ]; then
+    "$BRIGHT" 1 "$(cat "$ST/builtin-display-brightness")" >/dev/null 2>&1
+    echo "built-in display brightness restored"
+    rm -f "$ST/builtin-display-brightness"
+  fi
+fi
+
+rm -f "$ST/zwift-restore-pending" "$ST/zwift-launch.pid"

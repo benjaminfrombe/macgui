@@ -1,0 +1,11 @@
+#!/bin/zsh
+# Guard: if zwift-launch dies without running its cleanup, restore the screens.
+ST="$HOME/.local/state"
+while [ -f "$ST/zwift-restore-pending" ]; do
+  LP=$(cat "$ST/zwift-launch.pid" 2>/dev/null)
+  if [ -n "$LP" ] && ! kill -0 "$LP" 2>/dev/null; then
+    "$HOME/.local/bin/zwift-restore"
+    exit 0
+  fi
+  sleep 2
+done

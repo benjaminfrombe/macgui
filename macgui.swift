@@ -286,7 +286,7 @@ func findHiddenItemsControl() -> AXUIElement? {
 func findStatusItem() -> (NSRunningApplication, AXUIElement)? {
     if let found = findStatusItemOnce() { return found }
     if let ctrl = findHiddenItemsControl() {
-        _ = axPressOrClick(ctrl)
+        _ = axClickCenter(ctrl)
         sleepSec(0.5)
         if let found = findStatusItemOnce() { return found }
     }
@@ -319,12 +319,13 @@ func findThawBarButton() -> AXUIElement? {
 func openSelfServiceStatusMenu() -> Bool {
     if let si = findStatusItemOnce() { return axClickCenter(si.1) }
     guard let ctrl = findHiddenItemsControl() else { return false }
-    _ = axPressOrClick(ctrl)
+    _ = axClickCenter(ctrl)
     // The hidden-items bar can take a moment to appear; poll for up to ~3s.
-    for _ in 0..<12 {
+    for attempt in 0..<12 {
         sleepSec(0.25)
         if let b = findThawBarButton() { return axClickCenter(b) }
         if let si = findStatusItemOnce() { return axClickCenter(si.1) }
+        if attempt == 5 { _ = axClickCenter(ctrl) }
     }
     return false
 }

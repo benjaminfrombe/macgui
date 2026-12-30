@@ -66,3 +66,4 @@ macos-harness is als OpenCode-skill geïnstalleerd (`~/.config/opencode/skills/m
 - `screen-blackout.swift` -> `~/bin/screen-blackout`: zwarte shielding-windows op displays (fallback als uitschakelen niet kan).
 - `activate-zwift.swift` -> `~/bin/activate-zwift`: brengt `ZwiftAppSilicon` naar de voorgrond.
 - `paseo-to-builtin.swift` en `win-to-display.swift`: experimentele AX-vensterverplaatsaars (niet meer gebruikt in de stream-flow).
+- `zwift-fit-display.swift` -> `~/bin/zwift-fit-display`: zet een nog lopende ZwiftAppSilicon op de virtuele display (id uit /tmp/sunshine_vd_id) en activeert hem; gebruikt door `zwift-launch` om een bestaande Zwift-sessie te hervatten i.p.v. te herstarten.

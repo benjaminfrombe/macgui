@@ -152,6 +152,19 @@ launchctl submit -l be.bjx.zwift-watchdog -- "$HOME/.local/bin/zwift-watchdog" >
 ( trap '' TERM HUP; exec /usr/bin/caffeinate -i -w $$ ) >/dev/null 2>&1 &
 CAFF_PID=$!
 
+# Reuse a Zwift that is still running (e.g. after a Moonlight disconnect moved it
+# to the physical desktop) instead of killing and restarting it. Move its window
+# onto the current virtual display before the physical displays get disabled.
+REUSE_ZWIFT=0
+if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then
+  REUSE_ZWIFT=1
+  echo "Zwift already running; reusing it instead of restarting"
+  if [ -x "$HOME/bin/zwift-fit-display" ]; then
+    "$HOME/bin/zwift-fit-display"
+    sleep 0.5
+  fi
+fi
+
 # BoringNotch (v2.7.3) draws its notch overlay on the streamed Studio Display too;
 # stop it during the Zwift stream and bring it back when Zwift ends.
 if pgrep -f "/Applications/boringNotch.app/Contents/MacOS/boringNotch" >/dev/null 2>&1; then
@@ -243,27 +256,34 @@ if [ -n "$STUDIO_BRIGHT" ] && [ -x "$BRIGHT" ]; then
   "$BRIGHT" "$STUDIO_UUID" 0 >/dev/null 2>&1
 fi
 
-pkill -f "ZwiftAppSilicon" >/dev/null 2>&1
-pkill -f "ZwiftLauncher-OSX" >/dev/null 2>&1
-pkill -f "ZwiftMacCrashHandler" >/dev/null 2>&1
-sleep 2
 hide_menu_dock  # stream is on the virtual display and physical screens are off/dimmed, so hiding menu bar/Dock globally is safe now
-open -a /Applications/Zwift.app
-"$HOME/.local/bin/zwift-ax-letgo" &
-helper=$!
-typeset -i seen=0 i=0
-while (( seen < 3 )); do
-  if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then (( seen++ )); else seen=0; fi
-  sleep 1
-  (( i++ ))
-  if (( i > 120 )); then
-    echo "Timed out waiting for ZwiftAppSilicon"
-    kill $helper 2>/dev/null
-    exit 1
+if (( REUSE_ZWIFT )); then
+  if [ -x "$HOME/bin/zwift-fit-display" ]; then
+    "$HOME/bin/zwift-fit-display"
   fi
-done
-wait $helper 2>/dev/null
-echo "Zwift running $(date '+%F %T')"
+  echo "Zwift reused $(date '+%F %T')"
+else
+  pkill -f "ZwiftAppSilicon" >/dev/null 2>&1
+  pkill -f "ZwiftLauncher-OSX" >/dev/null 2>&1
+  pkill -f "ZwiftMacCrashHandler" >/dev/null 2>&1
+  sleep 2
+  open -a /Applications/Zwift.app
+  "$HOME/.local/bin/zwift-ax-letgo" &
+  helper=$!
+  typeset -i seen=0 i=0
+  while (( seen < 3 )); do
+    if pgrep -f "ZwiftAppSilicon" >/dev/null 2>&1; then (( seen++ )); else seen=0; fi
+    sleep 1
+    (( i++ ))
+    if (( i > 120 )); then
+      echo "Timed out waiting for ZwiftAppSilicon"
+      kill $helper 2>/dev/null
+      exit 1
+    fi
+  done
+  wait $helper 2>/dev/null
+  echo "Zwift running $(date '+%F %T')"
+fi
 # Keep the virtual display as main while Zwift runs: demoting it after launch
 # switched the active Space on the virtual display back to the desktop, so the
 # stream showed an empty desktop instead of the fullscreen game.

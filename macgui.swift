@@ -230,6 +230,7 @@ func axClickCenter(_ el: AXUIElement) -> Bool {
     AXValueGetValue(pRef as! AXValue, .cgPoint, &p)
     AXValueGetValue(sRef as! AXValue, .cgSize, &s)
     let x = Int(p.x + s.width / 2), y = Int(p.y + s.height / 2)
+    elog("click at \(x),\(y) (element \(axRole(el)) '\(axTitle(el))')")
     let (rc, _) = runProcess(CLICLICK, ["c:\(x),\(y)"], timeout: 6)
     return rc == 0
 }
@@ -274,6 +275,10 @@ func findHiddenItemsControl() -> AXUIElement? {
         for k in axChildren(barRef as! AXUIElement) {
             let d = axString(k, kAXDescriptionAttribute as String)
             let t = axString(k, kAXTitleAttribute as String)
+            // Thaw: use the "..." overflow icon (description "Thaw"), which opens
+            // the Thaw Bar with the hidden items. NOT the 3px "Hidden section"
+            // phantom: its position overlaps the neighbouring Ashley status item.
+            if n == "Thaw" && (d == "Thaw" || t == "Thaw") { return k }
             if d.localizedCaseInsensitiveContains("Show Hidden Menu Bar Items") || t.localizedCaseInsensitiveContains("Show Hidden Menu Bar Items") ||
                 d.localizedCaseInsensitiveContains("Hidden section") || t.localizedCaseInsensitiveContains("Hidden section") {
                 return k
@@ -317,16 +322,27 @@ func findThawBarButton() -> AXUIElement? {
 // Open the Self Service+ status item menu, also when the item is hidden behind
 // Thaw's "Hidden section" chevron or the macOS "Show Hidden Menu Bar Items" item.
 func openSelfServiceStatusMenu() -> Bool {
-    if let si = findStatusItemOnce() { return axClickCenter(si.1) }
-    guard let ctrl = findHiddenItemsControl() else { return false }
-    _ = axClickCenter(ctrl)
-    // The hidden-items bar can take a moment to appear; poll for up to ~3s.
-    for attempt in 0..<12 {
-        sleepSec(0.25)
-        if let b = findThawBarButton() { return axClickCenter(b) }
-        if let si = findStatusItemOnce() { return axClickCenter(si.1) }
-        if attempt == 5 { _ = axClickCenter(ctrl) }
+    // Primary path: Thaw's "..." overflow icon (same spot every time, never
+    // overlapping the Self Service+ / Ashley status items). It opens the Thaw
+    // Bar with the hidden items; press "Self Service+" there with AXPress (no
+    // coordinate click), which opens the Self Service+ menu.
+    if findHiddenItemsControl() != nil {
+        if findThawBarButton() == nil, let ctrl = findHiddenItemsControl() {
+            _ = axClickCenter(ctrl)
+        }
+        for attempt in 0..<12 {
+            sleepSec(0.25)
+            if let b = findThawBarButton() {
+                if axPress(b) { elog("Thaw: pressed Self Service+ button (AXPress)") }
+                else { _ = axClickCenter(b) }
+                return true
+            }
+            if attempt == 5, let ctrl = findHiddenItemsControl() { _ = axClickCenter(ctrl) }
+        }
     }
+    // Fallback: click the status item itself. No verification here: AXMenu is
+    // always present in the AX tree, even when the menu is closed.
+    if let si = findStatusItemOnce() { return axClickCenter(si.1) }
     return false
 }
 
@@ -503,6 +519,7 @@ func dismissHiddenItemsBar() {
         let cx = Int(f.midX), cy = Int(f.midY)
         // Thaw's bar (a popover-style window) only closes on a click outside;
         // an empty spot in the middle of the menu bar is a harmless outside click.
+        elog("cleanup: outside click at \(cx),12")
         _ = runProcess(CLICLICK, ["c:\(cx),12"], timeout: 3)
         _ = runProcess(CLICLICK, ["kp:esc"], timeout: 3)
         _ = runProcess(CLICLICK, ["m:\(cx),\(cy)"], timeout: 3)
@@ -693,16 +710,34 @@ func cmdAxPress(appName: String, title: String) -> Int32 {
     elog("AXPress failed"); return 2
 }
 
+// Harmless test of the menu-open route: open the Self Service+ menu via the
+// same path elevate/demote use (Thaw's "..." overflow icon) and press "About".
+func cmdMenuAbout() -> Int32 {
+    guard openSelfServiceStatusMenu() else { elog("could not open Self Service+ menu"); return 2 }
+    sleepSec(0.2)
+    let f = findElements(apps: selfServiceApps(), maxDepth: 12) { e, t in
+        let r = axRole(e)
+        return (r == "AXMenuItem" || r == "AXButton") && t == "About"
+    }
+    guard let about = f.first else { elog("no About menu item found"); return 2 }
+    elog("pressing '\(about.title)'")
+    if !axPressOrClick(about.el) { elog("could not press About"); return 2 }
+    sleepSec(0.5)
+    out("about: pressed (menu route OK)")
+    return 0
+}
+
 // MARK: - main
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else {
-    out("usage: macgui <doctor|lock-state|unlock [--dry-run]|secure-type|elevate [--dry-run|--demote]|elev-fill [--timeout N] [--match TEXT]|dump [filter]|keychain-set|keychain-len>")
+    out("usage: macgui <doctor|lock-state|unlock [--dry-run]|secure-type|elevate [--dry-run|--demote]|elev-fill [--timeout N] [--match TEXT]|dump [filter]|about|keychain-set|keychain-len>")
     exit(64)
 }
 var code: Int32 = 0
 switch cmd {
 case "doctor": code = cmdDoctor()
+case "about": code = cmdMenuAbout()
 case "lock-state": code = cmdLockState()
 case "unlock": code = cmdUnlock(dryRun: args.contains("--dry-run"))
 case "secure-type": code = cmdSecureType()

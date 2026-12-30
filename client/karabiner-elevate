@@ -3,6 +3,10 @@ LOG="$HOME/Library/Logs/karabiner-elevate.log"
 mkdir -p "$(dirname "$LOG")"
 {
   echo "=== $(date '+%F %T') trigger"
-  /Users/jacobsben/scratch/macgui/macgui elevate
+  if id -Gn | tr ' ' '\n' | grep -qx admin; then
+    /Users/jacobsben/scratch/macgui/macgui elevate --demote
+  else
+    /Users/jacobsben/scratch/macgui/macgui elevate
+  fi
   echo "rc=$?"
 } >> "$LOG" 2>&1

@@ -320,9 +320,12 @@ func openSelfServiceStatusMenu() -> Bool {
     if let si = findStatusItemOnce() { return axClickCenter(si.1) }
     guard let ctrl = findHiddenItemsControl() else { return false }
     _ = axPressOrClick(ctrl)
-    sleepSec(0.6)
-    if let si = findStatusItemOnce() { return axClickCenter(si.1) }
-    if let b = findThawBarButton() { return axClickCenter(b) }
+    // The hidden-items bar can take a moment to appear; poll for up to ~3s.
+    for _ in 0..<12 {
+        sleepSec(0.25)
+        if let b = findThawBarButton() { return axClickCenter(b) }
+        if let si = findStatusItemOnce() { return axClickCenter(si.1) }
+    }
     return false
 }
 
